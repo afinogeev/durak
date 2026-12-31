@@ -36,13 +36,22 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Ensure Android 34 platform and build-tools
+      # GitHub-hosted ubuntu runners already have Android SDK preinstalled;
+      # android-actions/setup-android@v3 fails on current runner images, so use the built-in SDK.
+      - name: Ensure Android SDK packages, licenses and local.properties
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          SDKMGR=""
+          for cand in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" $(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V) "$ANDROID_HOME/tools/bin/sdkmanager"; do
+            if [ -x "$cand" ]; then SDKMGR="$cand"; break; fi
+          done
+          if [ -z "$SDKMGR" ]; then echo "sdkmanager not found under $ANDROID_HOME"; ls -la "$ANDROID_HOME"; exit 1; fi
+          echo "Using sdkmanager: $SDKMGR"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Install dependencies and build APK
         run: |

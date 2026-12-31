@@ -27,22 +27,20 @@ python tests/serve.py 8080
 Также подойдёт любой статический сервер (`npx serve .`, VS Code Live Server, Nginx, GitHub Pages и т.д.).
 > Примечание: стандартный `python -m http.server` на некоторых Windows-машинах отдаёт `.js` как `text/plain`, из-за чего браузер блокирует ES-модули. `tests/serve.py` исправляет MIME-типы.
 
-## Публикация на GitHub Pages (экспорт в GH Pages)
+## Опубликованная игра и экспорт на GitHub Pages
 
-В репозитории уже настроен автоматический деплой:
+Игра уже опубликована и доступна в браузере (в том числе с телефона):
+**https://afinogeev.github.io/durak/**
+Репозиторий: **https://github.com/afinogeev/durak**
 
-1. Создайте репозиторий на GitHub и отправьте код:
-   ```bash
-   git remote add origin https://github.com/<USER>/<REPO>.git
-   git branch -M main
-   git push -u origin main
-   ```
-2. В репозитории откройте **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. Workflow `.github/workflows/deploy-pages.yml` автоматически опубликует статику из корня репозитория.
-   Сайт будет доступен по адресу `https://<USER>.github.io/<REPO>/`.
+Автоматический деплой работает так:
 
-Все пути в игре относительные, поэтому подпуть GitHub Pages работает без дополнительной настройки.
-Файл `.nojekyll` добавлен, чтобы GitHub не игнорировал папки и файлы.
+1. Любой `git push` в ветку `main` (или ручной запуск через **Actions → Deploy to GitHub Pages → Run workflow**) запускает `.github/workflows/deploy-pages.yml`.
+2. Шаг `python scripts/build-web.py` собирает чистую статическую сборку в папку `dist-web` (без тестов, скриптов и служебных файлов).
+3. `actions/upload-pages-artifact@v3` и `actions/deploy-pages@v4` публикуют `dist-web` на GitHub Pages (режим Source: **GitHub Actions**, уже включён в настройках репозитория).
+
+Все пути в игре относительные, поэтому подпуть `/<repo>/` работает без дополнительной настройки.
+Файл `.nojekyll` кладётся в сборку автоматически, чтобы GitHub не игнорировал служебные папки.
 
 ## Встраивание как мини-приложения
 
@@ -88,7 +86,7 @@ node scripts/build-apk.mjs --release
 ```
 
 Готовый файл появится в `dist-apk/durak-debug.apk` (для `--release` — `dist-apk/durak-release.apk`, неподписанный).
-Скрипт копирует в веб-сборку только папку `dist-web` (совпадает с `webDir` в `capacitor.config.json`) и автоматически подменяет стандартные иконки Capacitor в `android/app/src/main/res/mipmap-*` на иконки игры.
+Скрипт копирует файлы игры в чистую папку `dist-web` (совпадает с `webDir` в `capacitor.config.json`), записывает путь к Android SDK в `android/local.properties` (если задан `ANDROID_HOME` / `ANDROID_SDK_ROOT`) и автоматически подменяет стандартные иконки Capacitor в `android/app/src/main/res/mipmap-*` на иконки игры. В нативной сборке Capacitor Service Worker не регистрируется (ресурсы уже встроены в APK).
 
 **Иконки уже сгенерированы** и лежат в `assets/` (`icon-192.png`, `icon-512.png`, `icon-maskable-192.png`, `icon-maskable-512.png`, `icon-1024.png` для Google Play) и в `scripts/android-res/` (нативные `mipmap-*`). Перегенерировать их из кода можно командой `python scripts/generate-icons.py` (нужен только Python 3, без сторонних библиотек).
 

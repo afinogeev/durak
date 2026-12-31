@@ -62,10 +62,18 @@ if (!fs.existsSync(path.join(root, 'node_modules'))) {
 }
 
 const androidDir = path.join(root, 'android');
+// Не позволяем GitHub Actions (или глобальному CAPACITOR_ANDROID_DIR) уводить проект в другое место
 if (!fs.existsSync(androidDir)) {
   run('npx cap add android');
 } else {
   run('npx cap sync android');
+}
+
+// Явно прописываем путь к Android SDK для Gradle (надёжно и локально, и в CI)
+const sdkDir = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+if (sdkDir) {
+  const escapedSdk = sdkDir.replace(/\\/g, '/').replace(/:/g, '\\:');
+  fs.writeFileSync(path.join(androidDir, 'local.properties'), `sdk.dir=${escapedSdk}\n`, 'utf8');
 }
 
 // Подменяем дефолтные иконки Capacitor на иконки игры (если сгенерированы)
@@ -76,8 +84,11 @@ if (fs.existsSync(resSrc)) {
 }
 
 const gradlew = path.join(root, 'android', process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
+if (process.platform !== 'win32') {
+  try { fs.chmodSync(gradlew, 0o755); } catch { /* ignore */ }
+}
 const task = release ? 'assembleRelease' : 'assembleDebug';
-run(`"${gradlew}" ${task}`, { cwd: path.join(root, 'android') });
+run(`"${gradlew}" --no-daemon ${task}`, { cwd: path.join(root, 'android') });
 
 const apkPath = path.join(
   root,

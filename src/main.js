@@ -4,8 +4,9 @@ import { MenuScene } from './scenes/MenuScene.js';
 import { GameScene } from './scenes/GameScene.js';
 import { loadState } from './ui/storage.js';
 
-// Register service worker for PWA/offline (safe to fail on file://)
-if ('serviceWorker' in navigator) {
+// Register service worker for PWA/offline in browsers (skip inside native Capacitor WebView where assets are bundled)
+const isNativeApp = typeof window.Capacitor !== 'undefined' && window.Capacitor?.isNativePlatform?.();
+if (!isNativeApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
     const swUrl = new URL('../sw.js', import.meta.url);
     navigator.serviceWorker.register(swUrl).catch(() => {});

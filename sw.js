@@ -1,6 +1,6 @@
 ﻿// Simple offline cache for static assets (PWA / mini-app friendly).
 // Bump CACHE_NAME when releasing a new version.
-const CACHE_NAME = 'durak-v1.0.3';
+const CACHE_NAME = 'durak-v1.0.4';
 const APP_SHELL = [
   './',
   './index.html',
