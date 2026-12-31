@@ -27,10 +27,13 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      - name: Build static web bundle
+        run: python scripts/build-web.py
+
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: './dist-web'
 
       - name: Deploy to GitHub Pages
         id: deployment
