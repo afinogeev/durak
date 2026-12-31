@@ -183,9 +183,6 @@ export class GameScene extends Phaser.Scene {
     this.gameStartMs = Date.now();
     this.resultRecorded = false;
     this.busy = false;
-    if (this.settings.sortHand) {
-      this.engine.hands.player = sortHand(this.engine.hands.player, this.engine.trumpSuit);
-    }
     this._syncAll(true);
     this._maybeBotTurn();
   }
@@ -324,7 +321,9 @@ export class GameScene extends Phaser.Scene {
   _renderPlayerHand(instant = false) {
     this.playerHandContainer.removeAll(true);
     const e = this.engine;
-    const hand = e.hands.player;
+    // Always sort on render so refills from deck and taken cards stay ordered too.
+    // Non-trumps grouped by suit in ascending rank, trumps last in ascending rank.
+    const hand = this.settings.sortHand !== false ? sortHand(e.hands.player, e.trumpSuit) : e.hands.player;
     const y = this.layout.playerHandY;
     const w = this.w;
     const maxW = w - 80;

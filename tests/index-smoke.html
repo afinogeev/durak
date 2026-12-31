@@ -76,7 +76,7 @@ function collectMissing(node, out) {
       log('Service Worker active: ' + Boolean(reg && reg.active));
       let cachedUrls = [];
       for (let i = 0; i < 40; i++) {
-        const cache = await w.caches.open('durak-v1.0.1');
+        const cache = await w.caches.open('durak-v1.0.2');
         const reqs = await cache.keys();
         cachedUrls = reqs.map((r) => new URL(r.url).pathname);
         if (cachedUrls.some((p) => p.endsWith('/vendor/phaser.min.js')) && cachedUrls.some((p) => p.endsWith('/src/ui/sfx.js'))) break;
@@ -108,6 +108,10 @@ function collectMissing(node, out) {
     await sleep(150);
     log('Menu rules modal visible: ' + (menu.modal && menu.modal.visible === true));
     menu.modal.visible = false;
+    const hasSortToggleLabel = menu.children.list.some((o) => typeof o.text === 'string' && o.text === 'Сортировка карт');
+    const hasSortHint = menu.children.list.some((o) => typeof o.text === 'string' && o.text.indexOf('По возрастанию') === 0);
+    log('Menu sort toggle label exists: ' + (hasSortToggleLabel ? 'PASS' : 'FAIL'));
+    log('Menu sort hint text exists: ' + (hasSortHint ? 'PASS' : 'FAIL'));
 
     // Start real game through Menu button handler
     menu._startGame();
@@ -134,6 +138,79 @@ function collectMissing(node, out) {
       }
     }
     log('Displayed __MISSING images (' + missingObjs.length + '): ' + missingObjs.slice(0, 8).join(' | '));
+
+    // --- Sorting by ascending significance checks ---
+    try {
+      const { sortHand, cardSortValue, cardLabel } = await import('../src/game/cards.js');
+      // 1) Unit check of sortHand order
+      const t = '♠';
+      const sample = [
+        { id: 101, suit: '♠', rank: 'A', value: 8 },
+        { id: 102, suit: '♠', rank: '10', value: 4 },
+        { id: 103, suit: '♥', rank: '6', value: 0 },
+        { id: 104, suit: '♥', rank: 'K', value: 7 },
+        { id: 105, suit: '♦', rank: '7', value: 1 },
+        { id: 106, suit: '♣', rank: '6', value: 0 },
+        { id: 107, suit: '♣', rank: 'Q', value: 6 },
+        { id: 108, suit: '♦', rank: 'A', value: 8 },
+      ];
+      const snapshotBefore = sample.map(c => c.id).join(',');
+      const sortedLabels = sortHand(sample, t).map(cardLabel).join(' ');
+      const expectedLabels = '6♣ Q♣ 7♦ A♦ 6♥ K♥ 10♠ A♠';
+      log('sortHand unit order: ' + (sortedLabels === expectedLabels ? 'PASS' : 'FAIL got=' + sortedLabels + ' want=' + expectedLabels));
+      log('sortHand non-mutating copy: ' + (sample.map(c => c.id).join(',') === snapshotBefore ? 'PASS' : 'FAIL'));
+
+      const screenOrder = () => gs.playerHandContainer.list
+        .filter((o) => o.type === 'Image' && typeof o.getData('cardId') === 'number')
+        .sort((a, b) => a.x - b.x)
+        .map((img) => gs.engine.hands.player.find((c) => c.id === img.getData('cardId')))
+        .filter(Boolean);
+
+      const isAscending = (cards, trumpSuit) => {
+        for (let i = 1; i < cards.length; i++) {
+          if (cardSortValue(cards[i - 1], trumpSuit) >= cardSortValue(cards[i], trumpSuit)) return false;
+        }
+        return true;
+      };
+
+      // 2) Scramble real hand and check rendered screen order (default sortHand=true)
+      const realHand = gs.engine.hands.player;
+      const origSettingsSort = gs.settings.sortHand;
+      gs.settings.sortHand = true;
+      realHand.reverse();
+      gs._syncAll(true);
+      await sleep(150);
+      const afterScramble = screenOrder();
+      const hexLabels = (arr) => arr.map(cardLabel).join(' ').replace(/[^\x20-\x7e]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16));
+      log(`Screen sorted after scramble: ${isAscending(afterScramble, gs.engine.trumpSuit) ? 'PASS' : 'FAIL'} -> ${hexLabels(afterScramble)}`);
+
+      // 3) Simulate refill from deck: new cards must land in correct sorted positions, not just appended at end
+      if (gs.engine.deck.length >= 4) {
+        const pulled = [gs.engine.deck.pop(), gs.engine.deck.pop(), gs.engine.deck.pop(), gs.engine.deck.pop()];
+        realHand.push(...pulled);
+      }
+      gs._syncAll(true);
+      await sleep(150);
+      const afterRefill = screenOrder();
+      log(`Screen sorted after deck refill (n=${afterRefill.length}): ${isAscending(afterRefill, gs.engine.trumpSuit) ? 'PASS' : 'FAIL'} -> ${hexLabels(afterRefill)} (trump=${gs.engine.trumpSuit.charCodeAt(0).toString(16)})`);
+
+      // 4) Turning setting off keeps hand unsorted
+      gs.settings.sortHand = false;
+      gs.engine.hands.player.sort((a, b) => cardSortValue(b, gs.engine.trumpSuit) - cardSortValue(a, gs.engine.trumpSuit));
+      gs._syncAll(true);
+      await sleep(150);
+      const offOrder = screenOrder();
+      log('Toggle off renders unsorted hand: ' + (!isAscending(offOrder, gs.engine.trumpSuit) ? 'PASS' : 'FAIL'));
+
+      // Restore sorted state for screenshot
+      gs.settings.sortHand = origSettingsSort !== false;
+      gs._syncAll(true);
+      await sleep(200);
+
+
+    } catch (sortErr) {
+      log('Sort test error: ' + (sortErr && sortErr.stack || sortErr));
+    }
 
     // Canvas screenshot for pixel check
     const canvas = d.querySelector('canvas');

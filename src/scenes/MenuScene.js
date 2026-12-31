@@ -182,6 +182,15 @@ export class MenuScene extends Phaser.Scene {
       this.settings.vibration = v;
       this._persistSettings();
     });
+    this._makeToggle(w / 2 + 90, y + 68, 'Сортировка карт', this.settings.sortHand !== false, (v) => {
+      this.settings.sortHand = v;
+      this._persistSettings();
+    });
+    this.add.text(w / 2, y + 108, 'По возрастанию: слева младшие, справа козыри', {
+      fontFamily: 'Trebuchet MS, Arial, sans-serif',
+      fontSize: '18px',
+      color: '#b9d8c2',
+    }).setOrigin(0.5);
   }
 
   _makeToggle(x, y, label, initial, onChange) {
