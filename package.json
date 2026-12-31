@@ -1,0 +1,22 @@
+{
+  "name": "durak-game",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Карточная игра «Дурак» на Phaser 3. Работает в браузере, как PWA/мини-приложение и собирается в APK через Capacitor.",
+  "type": "module",
+  "scripts": {
+    "start": "python tests/serve.py 8080",
+    "test:engine": "echo 'Open tests/engine-test.html in browser (via local server) for engine simulation tests'",
+    "build:apk": "node scripts/build-apk.mjs",
+    "build:icons": "python scripts/generate-icons.py",
+    "test:encoding": "python tests/check-encoding.py",
+    "cap:sync": "cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  }
+}

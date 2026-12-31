@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-web/
+dist-apk/
+android/
+.DS_Store
+*.log
+*.pyc
+__pycache__/
+.vite/
+.opencode/

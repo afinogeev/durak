@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>Durak Engine Test</title>
+  <script src="../vendor/phaser.min.js"></script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>window.onerror = function(m,s,l,c,e){ document.getElementById("out").textContent += "\nERROR: " + m + " @ " + l + ":" + c; }; window.addEventListener("unhandledrejection", function(ev){ document.getElementById("out").textContent += "\nREJECTION: " + ev.reason; });</script>
+<script type="module">
+import * as E from '../src/game/engine.js';
+import { chooseBotAction } from '../src/game/ai.js';
+
+const out = document.getElementById('out');
+function log(line) { out.textContent += '\n' + line; }
+
+function runSim(games, difficulty) {
+  let wins = { player: 0, bot: 0, draw: 0 };
+  let totalTurns = 0;
+  for (let g = 0; g < games; g++) {
+    const state = E.createGame();
+    let steps = 0;
+    const maxSteps = 5000;
+    while (state.phase === 'playing' && steps < maxSteps) {
+      steps++;
+      const who = state.turn;
+      const action = chooseBotAction(state, difficulty);
+      if (who === 'player') {
+        // Simulate a "player" bot too for fast simulation
+        if (!action) {
+          // player is always controlled by fallback policy below
+        }
+      }
+      if (who === 'bot') {
+        if (!action) {
+          // fallback
+          if (state.attacker === 'bot' && E.allBeaten(state) && state.table.length > 0) {
+            E.attackerDone(state, 'bot');
+          } else if (state.attacker === 'player' && E.unbeatenPairs(state).length > 0) {
+            E.defenderTake(state, 'bot');
+          } else {
+            log('STUCK bot state: ' + JSON.stringify({turn: state.turn, attacker: state.attacker, table: state.table.length, unbeaten: E.unbeatenPairs(state).length}));
+            break;
+          }
+          continue;
+        }
+        if (action.type === 'attack') E.playAttack(state, 'bot', action.cardId);
+        else if (action.type === 'defend') E.playDefend(state, 'bot', action.cardId);
+        else if (action.type === 'done') E.attackerDone(state, 'bot');
+        else if (action.type === 'take') E.defenderTake(state, 'bot');
+      } else {
+        // player uses easy/medium policy via generic chooser on a mirrored role? Simple heuristic:
+        const legal = E.legalAttacks(state, 'player');
+        if (state.attacker === 'player') {
+          if (state.table.length === 0) {
+            // play lowest non-trump
+            const sorted = legal.slice().sort((a,b) => a.value - b.value);
+            E.playAttack(state, 'player', (sorted[0] || legal[0]).id);
+          } else if (E.allBeaten(state)) {
+            const nonTr = legal.filter(c => c.suit !== state.trumpSuit && c.value < 4);
+            if (nonTr.length) {
+              E.playAttack(state, 'player', nonTr[0].id);
+            } else {
+              E.attackerDone(state, 'player');
+            }
+          } else {
+            // shouldn't happen for attacker when defender to move
+            E.attackerDone(state, 'player');
+          }
+        } else {
+          const defs = E.legalDefenses(state, 'player');
+          if (defs.length && Math.random() > 0.1) {
+            defs.sort((a,b) => a.value - b.value);
+            E.playDefend(state, 'player', defs[0].id);
+          } else {
+            E.defenderTake(state, 'player');
+          }
+        }
+      }
+
+      // Invariant checks
+      const totalCards = state.deck.length + state.discardPile.length +
+        state.hands.player.length + state.hands.bot.length + E.tableAllCards(state).length;
+      if (totalCards !== 36) {
+        log('INVARIANT FAIL totalCards=' + totalCards + ' expected 36');
+        return false;
+      }
+      // check hand max 6 when deck non-empty? During take hand can exceed 6 temporarily before refill, so skip.
+    }
+    if (state.phase !== 'gameOver') {
+      log('GAME DID NOT FINISH after ' + steps + ' steps. deck=' + state.deck.length + ' p=' + state.hands.player.length + ' b=' + state.hands.bot.length);
+      return false;
+    }
+    wins[state.winner]++;
+    totalTurns += state.stats.turns;
+  }
+  log(`Games (${difficulty}): ${games}, finishes OK, wins player=${wins.player} bot=${wins.bot} draw=${wins.draw}, avgTurns=${(totalTurns/games).toFixed(1)}`);
+  return true;
+}
+
+out.textContent = '';
+const ok1 = runSim(300, 'easy');
+const ok2 = runSim(300, 'normal');
+const ok3 = runSim(300, 'hard');
+
+// Boot Phaser headless sanity check
+try {
+  const g = new Phaser.Game({ type: Phaser.HEADLESS, width: 100, height: 100, scene: { create() { this.add.text(10, 10, 'ok'); } } });
+  log('Phaser HEADLESS boot: OK (Phaser ' + Phaser.VERSION + ')');
+  setTimeout(() => { g.destroy(true); out.textContent += '\nALL DONE'; fetch('/report', { method: 'POST', body: out.textContent }).finally(() => { document.title = 'DONE'; }); }, 200);
+} catch (err) {
+  log('Phaser boot error: ' + err.message);
+  fetch('/report', { method: 'POST', body: out.textContent }).finally(() => { document.title = 'DONE'; });
+}
+</script>
+</body>
+</html>

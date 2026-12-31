@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>index.html production smoke test</title>
+  <style>
+    body { margin: 0; background: #111; }
+    iframe { border: 0; width: 720px; height: 1280px; display: block; }
+  </style>
+</head>
+<body>
+<iframe id="fr" src="../index.html"></iframe>
+<script>
+const lines = [];
+function log(s) { lines.push(String(s)); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function postReport() {
+  log('INDEX_SMOKE_DONE');
+  await fetch('/report', { method: 'POST', body: lines.join('\n') });
+}
+
+function collectMissing(node, out) {
+  if (!node) return;
+  if (node.type === 'Image' && node.texture && node.texture.key === '__MISSING') {
+    out.push((node.name || 'image') + '@' + Math.round(node.x) + ',' + Math.round(node.y));
+  }
+  if (node.list && Array.isArray(node.list)) {
+    for (const ch of node.list) collectMissing(ch, out);
+  }
+}
+
+(async () => {
+  try {
+    const html = await (await fetch('../index.html')).text();
+    log('index.html has vendor phaser: ' + html.includes('./vendor/phaser.min.js'));
+    log('index.html has ./src/main.js: ' + html.includes('./src/main.js'));
+    log('index.html has manifest link: ' + html.includes('manifest.webmanifest'));
+    log('index.html has #ad-slot: ' + html.includes('id="ad-slot"'));
+
+    const iframe = document.getElementById('fr');
+    const w = iframe.contentWindow;
+
+    let waited = 0;
+    while (waited < 20000) {
+      try {
+        if (w.__durak && w.__durak.game && w.__durak.game.scene && w.__durak.game.scene.isActive('Menu')) break;
+      } catch (e) {}
+      await sleep(200);
+      waited += 200;
+    }
+    const d = iframe.contentDocument;
+
+    const g = w.__durak && w.__durak.game;
+    log('window.__durak version: ' + (w.__durak && w.__durak.version));
+    log('Phaser game booted: ' + Boolean(g));
+    log('Menu active: ' + (g ? g.scene.isActive('Menu') : false));
+
+    const banner = d.getElementById('ad-banner');
+    const slot = d.getElementById('ad-slot');
+    const app = d.getElementById('app');
+    const br = banner.getBoundingClientRect();
+    const sr = slot.getBoundingClientRect();
+    const ar = app.getBoundingClientRect();
+    log(`Banner rect: ${Math.round(br.width)}x${Math.round(br.height)} top=${Math.round(br.top)}`);
+    log(`Slot rect: ${Math.round(sr.width)}x${Math.round(sr.height)} top=${Math.round(sr.top)} left=${Math.round(sr.left)}`);
+    log(`#app rect: top=${Math.round(ar.top)} height=${Math.round(ar.height)} (window.innerHeight=${w.innerHeight})`);
+    log('Ad banner exact 50px & app below banner: ' + (Math.round(br.height) === 50 && Math.round(ar.top) === 50));
+
+    // Check HTML boot splash removed after Phaser BootScene completes
+    log('HTML boot splash removed: ' + (d.getElementById('loading') === null));
+
+    // Check SW registration and precache completeness (127.0.0.1 is secure context)
+    try {
+      const reg = await w.navigator.serviceWorker.ready;
+      log('Service Worker active: ' + Boolean(reg && reg.active));
+      let cachedUrls = [];
+      for (let i = 0; i < 40; i++) {
+        const cache = await w.caches.open('durak-v1.0.1');
+        const reqs = await cache.keys();
+        cachedUrls = reqs.map((r) => new URL(r.url).pathname);
+        if (cachedUrls.some((p) => p.endsWith('/vendor/phaser.min.js')) && cachedUrls.some((p) => p.endsWith('/src/ui/sfx.js'))) break;
+        await sleep(200);
+      }
+      const mustHave = ['index.html', 'vendor/phaser.min.js', 'src/main.js', 'src/game/engine.js', 'src/scenes/GameScene.js', 'src/ui/sfx.js', 'assets/icon-192.png'];
+      const missingCache = mustHave.filter((m) => !cachedUrls.some((u) => u.endsWith('/' + m)));
+      log(`Offline precache entries: ${cachedUrls.length}, missing required: ${missingCache.length} ${missingCache.join(',')}`);
+      log('PWA manifest icons PNG reachable: ' + (await fetch('../assets/icon-192.png')).ok + ',' + (await fetch('../assets/icon-512.png')).ok);
+    } catch (e) {
+      log('SW check error: ' + e.message);
+    }
+
+    // Check 36 unique textures
+    const suits = ['♠', '♥', '♦', '♣'];
+    const ranks = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+    const keys = new Set();
+    let missingTex = 0;
+    for (const s of suits) for (const r of ranks) {
+      const k = 'card_' + r + '_' + s;
+      keys.add(k);
+      if (!g.textures.exists(k)) missingTex++;
+    }
+    log(`Card textures: unique=${keys.size}, missing=${missingTex}, card_back=${g.textures.exists('card_back')}`);
+
+    // Rules modal
+    const menu = g.scene.getScene('Menu');
+    menu._showRules();
+    await sleep(150);
+    log('Menu rules modal visible: ' + (menu.modal && menu.modal.visible === true));
+    menu.modal.visible = false;
+
+    // Start real game through Menu button handler
+    menu._startGame();
+    waited = 0;
+    while (waited < 15000) {
+      if (g.scene.isActive('Game')) {
+        const gs = g.scene.getScene('Game');
+        if (gs.engine && gs.playerHandContainer && gs.playerHandContainer.list.length > 0) break;
+      }
+      await sleep(200);
+      waited += 200;
+    }
+    await sleep(1000);
+
+    const gs = g.scene.getScene('Game');
+    log('Game active: ' + g.scene.isActive('Game'));
+    log('Engine phase: ' + (gs.engine && gs.engine.phase));
+    log(`Hands: player=${gs.engine.hands.player.length}, bot=${gs.engine.hands.bot.length}, deck=${gs.engine.deck.length}`);
+
+    const missingObjs = [];
+    for (const sc of [menu, gs]) {
+      if (sc && sc.scene.isActive()) {
+        for (const obj of sc.children.list) collectMissing(obj, missingObjs);
+      }
+    }
+    log('Displayed __MISSING images (' + missingObjs.length + '): ' + missingObjs.slice(0, 8).join(' | '));
+
+    // Canvas screenshot for pixel check
+    const canvas = d.querySelector('canvas');
+    log('Game canvas size: ' + canvas.width + 'x' + canvas.height);
+    try {
+      await fetch('/screenshot?name=index-canvas', { method: 'POST', body: canvas.toDataURL('image/png') });
+    } catch (e) { log('screenshot post err: ' + e.message); }
+
+    await postReport();
+  } catch (err) {
+    log('FATAL: ' + (err && err.stack || err));
+    await postReport();
+  }
+})();
+</script>
+</body>
+</html>

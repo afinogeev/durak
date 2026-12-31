@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1a5c2a" />
+    <meta name="description" content="Дурак — быстрая карточная игра. Играй в браузере, на телефоне и как мини-приложение." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Дурак — карточная игра</title>
+    <link rel="manifest" href="../manifest.webmanifest" />
+    <link rel="icon" href="../assets/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <!-- Fixed ad banner slot (320x50). Replace placeholder with real ad network tag. -->
+    <div id="ad-banner" class="ad-banner" aria-label="Рекламный баннер">
+      <div class="ad-banner__inner" id="ad-slot">
+        <span class="ad-banner__label">Реклама 320×50</span>
+        <!-- Example:
+        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXX" crossorigin="anonymous"></script>
+        <ins class="adsbygoogle" style="display:inline-block;width:320px;height:50px" data-ad-client="ca-pub-XXXX" data-ad-slot="YYYY"></ins>
+        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+        -->
+      </div>
+    </div>
+
+    <div id="app">
+      <div id="game-root" aria-label="Игровое поле"></div>
+    </div>
+
+    <noscript>Для игры нужен JavaScript.</noscript>
+
+    <script src="../vendor/phaser.min.js"></script>
+    <script type="module" ></script>
+  <script>
+window.__errs = [];
+window.addEventListener('error', e => window.__errs.push(String(e.message || e)));
+window.addEventListener('unhandledrejection', e => window.__errs.push('REJ:' + String(e.reason && e.reason.stack || e.reason)));
+async function post(url, body) {
+  try { await fetch(url, { method: 'POST', body }); } catch (e) { console.error(e); }
+}
+</script>
+<script type="module">
+import { BootScene } from '../src/scenes/BootScene.js';
+import { MenuScene } from '../src/scenes/MenuScene.js';
+import { GameScene } from '../src/scenes/GameScene.js';
+
+const logLines = [];
+const log = (s) => logLines.push(s);
+const canvasData = () => {
+  const c = document.querySelector('#game-root canvas');
+  return c ? c.toDataURL('image/png') : '';
+};
+
+try {
+  const config = {
+    type: Phaser.CANVAS,
+    parent: 'game-root',
+    width: 720, height: 1280,
+    scale: { mode: Phaser.Scale.NONE, width: 720, height: 1280 },
+    scene: [BootScene, MenuScene, GameScene],
+  };
+  const g = new Phaser.Game(config);
+  window.__g = g;
+
+  setTimeout(async () => {
+    const menu = g.scene.getScene('Menu');
+    log('Menu active=' + (menu && menu.sys.isActive()));
+    const suits = ['♠','♥','♦','♣']; const ranks = ['6','7','8','9','10','J','Q','K','A'];
+    const uniqueKeys = new Set();
+    let missing = [];
+    for (const su of suits) for (const r of ranks) { const k = 'card_' + r + '_' + su; uniqueKeys.add(k); if (!g.textures.exists(k)) missing.push(k); }
+    log('Missing front textures (' + missing.length + '), unique keys=' + uniqueKeys.size + ': ' + missing.slice(0, 5).join(','));
+    await new Promise(r => setTimeout(r, 200));
+    await post('/screenshot?name=menu', canvasData());
+
+    g.scene.start('Game');
+    await new Promise(r => setTimeout(r, 700));
+    const gs = g.scene.getScene('Game');
+    log('Game active=' + gs.sys.isActive());
+    log('hands p=' + gs.engine.hands.player.length + ' b=' + gs.engine.hands.bot.length);
+    log('playerHandContainer items=' + gs.playerHandContainer.list.length);
+    log('botHandContainer items=' + gs.botHandContainer.list.length);
+    // Sample pixels from player hand canvas area
+    const cnv = document.querySelector('#game-root canvas');
+    const ctx2 = cnv.getContext('2d');
+    const sampleY = Math.round(gs.layout.playerHandY);
+    let creamPixels = 0;
+    for (let px = 100; px < cnv.width - 100; px += 3) {
+      const d = ctx2.getImageData(px, sampleY, 1, 1).data;
+      if (d[0] > 230 && d[1] > 220 && d[2] > 200) creamPixels++;
+    }
+    log('Cream pixels across player hand row=' + creamPixels);
+    // Test rules modal open/close on Menu scene (non-destructive)
+    const menuScene = g.scene.getScene('Menu');
+    try {
+      menuScene._showRules();
+      log('Rules modal created visible=' + menuScene.modal.visible);
+      menuScene.modal.setVisible(false);
+      menuScene.modal.removeAll(true);
+    } catch (e) { log('Rules modal error: ' + e.message); }
+    log('ad banner height=' + document.getElementById('ad-banner').offsetHeight);
+    log('ad inner size=' + document.getElementById('ad-slot').offsetWidth + 'x' + document.getElementById('ad-slot').offsetHeight);
+    await post('/screenshot?name=game', canvasData());
+
+    // Auto-play up to 90 seconds of real-time simulation with accelerated bot delay
+    const origDelay = gs.time.delayedCall.bind(gs.time);
+    let ticks = 0;
+    const start = Date.now();
+    const iv = setInterval(async () => {
+      ticks++;
+      const e = gs.engine;
+      if (e.phase === 'gameOver') {
+        clearInterval(iv);
+        await new Promise(r => setTimeout(r, 800));
+        await post('/screenshot?name=result', canvasData());
+        log('Game over reached! winner=' + e.winner + ' ticks=' + ticks);
+        log('End overlay visible=' + !!gs.endOverlay);
+        log('Errors: ' + JSON.stringify(window.__errs));
+        await post('/report', logLines.join('\n') + '\nSMOKE_DONE\n');
+        return;
+      }
+      if (!gs.busy && e.turn === 'player') {
+        const hand = e.hands.player;
+        if (e.attacker === 'player') {
+          let played = false;
+          for (const c of hand) {
+            const beforeTable = e.table.length;
+            const beforeTurn = e.turn;
+            gs._onPlayerCardClick(c.id);
+            if (e.table.length !== beforeTable || e.turn !== beforeTurn || e.phase !== 'playing') { played = true; break; }
+          }
+          if (!played && e.table.length > 0) {
+            gs._onDone();
+          }
+        } else {
+          let defended = false;
+          for (const c of hand) {
+            const beforeDef = e.table.filter(p => p.defend).length;
+            gs._onPlayerCardClick(c.id);
+            if (e.turn !== 'player' || e.phase !== 'playing' || e.table.filter(p => p.defend).length > beforeDef) { defended = true; break; }
+          }
+          if (!defended && e.turn === 'player') {
+            gs._onTake();
+          }
+        }
+      }
+      if (Date.now() - start > 90000 || ticks > 600) {
+        clearInterval(iv);
+        log('Stopped at timeout ticks=' + ticks + ' phase=' + e.phase + ' deck=' + e.deck.length);
+        log('Errors: ' + JSON.stringify(window.__errs));
+        await post('/report', logLines.join('\n') + '\nSMOKE_DONE\n');
+      }
+    }, 90);
+  }, 1200);
+} catch (e) {
+  log('FATAL: ' + (e && e.stack || e));
+  log('Errors: ' + JSON.stringify(window.__errs));
+  await post('/report', logLines.join('\n') + '\nSMOKE_DONE\n');
+}
+</script>
+</body>
+</html>
