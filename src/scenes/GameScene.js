@@ -9,6 +9,10 @@ import { sortHand } from '../game/cards.js';
 import { recordResult, saveState } from '../ui/storage.js';
 import { sfxCard, sfxPlace, sfxBeat, sfxTake, sfxWin, sfxLose, sfxClick, sfxError, vibrate, setSfxEnabled } from '../ui/sfx.js';
 
+// Move-hint bobbing: gentle, slow oscillation of playable cards in hand.
+const HINT_LIFT_PX = 4;         // upward amplitude from base position (was 10)
+const HINT_HALF_CYCLE_MS = 900; // duration of one half-cycle (was 350)
+
 export class GameScene extends Phaser.Scene {
   constructor() { super('Game'); }
 
@@ -360,8 +364,8 @@ export class GameScene extends Phaser.Scene {
           const lift = this.add.rectangle(x, y - cardHScaled(scale) / 2 - 10, 34, 6, 0xf2c14e, 0.9);
           lift.setData('isHint', true);
           this.playerHandContainer.add(lift);
-          // glow
-          this.tweens.add({ targets: img, y: y - 10, duration: 350, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 30 });
+          // glow: soft slow bobbing hint on playable cards
+          this._startHintTween(img, y, i * 30);
         } else {
           img.setTint(0xb0bdb3);
           img.setAlpha(0.85);
@@ -380,8 +384,7 @@ export class GameScene extends Phaser.Scene {
         img.setScale(scale);
         img.setDepth(0);
         if (legal.has(card.id)) {
-          this.tweens.killTweensOf(img);
-          this.tweens.add({ targets: img, y: y - 10, duration: 350, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+          this._startHintTween(img, y);
         } else {
           img.setY(y);
         }
@@ -389,6 +392,20 @@ export class GameScene extends Phaser.Scene {
       img.on('pointerdown', () => this._onPlayerCardClick(card.id));
 
       this.playerHandContainer.add(img);
+    });
+  }
+
+  _startHintTween(img, baseY, delay = 0) {
+    this.tweens.killTweensOf(img);
+    img.setY(baseY);
+    this.tweens.add({
+      targets: img,
+      y: baseY - HINT_LIFT_PX,
+      duration: HINT_HALF_CYCLE_MS,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+      delay
     });
   }
 
